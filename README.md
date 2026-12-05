@@ -12,6 +12,15 @@ The bank is **Biira Bank**, and it is the same organisation documented in the si
 
 **Elsewhere:** project write-ups and other work at [noble-antwi.github.io](https://noble-antwi.github.io/).
 
+## Rebuild in progress (December 2026)
+
+This repository is being rewritten into numbered chapters, in the same structure as [enterprise-security-homelab](https://github.com/noble-antwi/enterprise-security-homelab). New chapters live in [`docs/`](docs/) with a PDF beside each and their evidence in [`images/`](images/README.md). The phase guides further down describe the previous Okta tenant, which has since lapsed, and are kept as a record of that work.
+
+| Chapter | Covers | Status |
+|---|---|---|
+| 01 to 03 | Scenario and identity architecture; Active Directory as the identity source; Entra ID | Planned |
+| **[04-okta-ad-sourced-roles-and-saml](docs/04-okta-ad-sourced-roles-and-saml.md)** ([PDF](docs/04-okta-ad-sourced-roles-and-saml.pdf)) | A new Okta org fed from Active Directory through the AD agent with delegated authentication; a scoped pilot of eight personas; role groups filled by group rules on job title; a SAML application whose `Roles` attribute carries only its own groups; an analyst signed in to the SIEM with a read-only role. The service provider side is in [enterprise-security-homelab `docs/24`](https://github.com/noble-antwi/enterprise-security-homelab/blob/main/docs/24-okta-sso-for-the-wazuh-dashboard.md) | Built and proven for one persona; lifecycle tests next |
+
 [![Lab Status](https://img.shields.io/badge/Status-Phase%205.1%20Complete-brightgreen)]()
 [![AD Domain](https://img.shields.io/badge/AD%20Domain-corp.biirabank.com-blue)]()
 [![OKTA](https://img.shields.io/badge/OKTA-Integrator%20Tenant-00297A)]()
