@@ -2,7 +2,7 @@
 
 **Purpose**: Records the first chapter of the rebuilt identity lab: a new Okta org fed from Active Directory, so that a person's job title in AD decides what they can do inside an application, with no one assigning access by hand. The chapter covers why AD stays the source of truth, a scoped pilot population of eight personas, the Okta AD agent and delegated authentication, the import and matching settings, role groups filled by group rules, and a SAML application (the Wazuh dashboard, standing in for any security tool) that receives each person's role in the assertion and maps it to a native role. Written so a reader new to Okta can follow every step, and a reviewer can check every claim against its evidence.
 
-**Status**: Org, AD integration, import, role groups, group rules, SAML application and its assignments complete; one analyst proven end to end (AD password, MFA, SAML, read-only role in the application). Next steps in section 11.
+**Status**: Org, AD integration, import, role groups, group rules, SAML application and its assignments complete; analyst, platform administrator and detection engineer proven end to end, and the contractor, mover and leaver lifecycle tests passed (section 10). Next steps in section 12.
 
 Related: [enterprise-security-homelab `docs/24`](https://github.com/noble-antwi/enterprise-security-homelab/blob/main/docs/24-okta-sso-for-the-wazuh-dashboard.md) (the service provider side: how the Wazuh dashboard trusts Okta and maps the roles), [`docs/23`](https://github.com/noble-antwi/enterprise-security-homelab/blob/main/docs/23-identity-provider-idp01-keycloak.md) (Keycloak, the lab's other identity provider), [`docs/22`](https://github.com/noble-antwi/enterprise-security-homelab/blob/main/docs/22-certificate-authority-ca01-and-ldaps.md) (LDAPS on the domain controller, used by the agent), [`docs/17`](https://github.com/noble-antwi/enterprise-security-homelab/blob/main/docs/17-domain-migration-corp-biirabank.md) (the `corp.biirabank.com` forest).
 
@@ -44,7 +44,7 @@ Two limits shape the design:
 - **10 active users.** Hence one scoped OU of eight personas, plus the admin, with room for a break-glass admin.
 - **Expiry after 30 days without activity.** The previous Okta tenant lapsed this way. A recurring reminder now prompts a sign-in every three weeks.
 
-Okta's own first task was *assign the super admin role to another user*: a single super admin is a single point of failure. A cloud-only break-glass admin is planned (section 11).
+Okta's own first task was *assign the super admin role to another user*: a single super admin is a single point of failure. A cloud-only break-glass admin is planned (section 12).
 
 ## 4. The pilot population in Active Directory
 
@@ -168,31 +168,78 @@ The application is assigned to the five role groups, never to individual people.
 
 With the application side configured (homelab `docs/24`), Ama Mensah chose **Log in with single sign-on** on the Wazuh dashboard. The dashboard sent her to Okta, Okta checked her password against AD through the agent, asked for MFA with Okta Verify, and posted a signed assertion back. The Okta System Log records the single sign-on to the application as a success, and the dashboard shows her signed in as `ama.mensah@biirabank.com` with backend role `APP-Wazuh-Analyst-T1` and the read-only roles mapped to it (shown in homelab `docs/24`, section 7).
 
-## 10. Troubleshooting lessons
+## 10. Lifecycle proof
+
+The point of AD as the source is that access follows the person's record. Each test below changed **only** the AD record (or nothing), never an Okta group, and then checked what Okta and the application did on their own. The application-side evidence is in homelab `docs/24`, sections 8 and 9.
+
+**The contractor: refused before any assertion exists.** Esi Quaye holds no role group, so the application is not assigned to her. Opening it, she was stopped on Okta's own page:
+
+![The contractor refused by Okta](../images/okta/okta-06-contractor-not-assigned.png)
+*Figure 4.6: "User is not assigned to this application." Okta refuses before building an assertion, so the application never learns the contractor tried. The System Log records the attempt as `app.generic.unauth_app_access_attempt`, outcome FAILURE: a ready-made signal for a future detection.*
+
+**The mover: change the title, and the rules do the rest.** Abena Osei's title was changed in AD from SOC Analyst I to Detection Engineer with one command:
+
+```powershell
+Set-ADUser abena.osei -Title "Detection Engineer"
+```
+
+Okta did not see the change straight away: the AD agent reports changes at the next import (hourly here). **Import Now** reported one existing user updated, and the group rules re-evaluated her at once: removed from `APP-Wazuh-Analyst-T1` by its rule, added to `APP-Wazuh-DetectionEngineer` by its rule. No group was touched by hand.
+
+![The mover's groups swapped by rule](../images/okta/okta-07-mover-groups-swapped-by-rule.png)
+*Figure 4.7: After the import, the mover holds `APP-Wazuh-DetectionEngineer`, "Managed by Wazuh role: Detection Engineer", and no longer holds the Tier 1 group. Her next sign-in carried the new role in the `Roles` attribute.*
+
+**The leaver: two speeds.** Kojo Appiah was disabled in AD. His next sign-in failed immediately, because with delegated authentication Okta asks AD to check the password at every sign-in, and the System Log shows "Authenticate user with AD agent: FAILURE, Login Failed". Okta's own record caught up at the next import, which removed him and deactivated the Okta user, releasing his licence (nine active users became eight).
+
+![The import removing the leaver](../images/okta/okta-08-leaver-import-user-removed.png)
+*Figure 4.8: The import after the leaver was disabled: one user removed, one group membership updated.*
+
+![The leaver deactivated in Okta](../images/okta/okta-09-leaver-deactivated.png)
+*Figure 4.9: The leaver's Okta record: Deactivated, with the free plan's count down to 8 of 10 active users.*
+
+| Test | Changed in AD | Okta did | Application result |
+|---|---|---|---|
+| Contractor | Nothing | Refused: not assigned | Never reached |
+| Mover | Title | Swapped role groups by rule at import | New role at next sign-in |
+| Leaver | Disabled | Sign-in refused at once; deactivated at import | Cannot sign in |
+
+**A lesson on manual changes.** Before the mover test, Abena was removed from `APP-Wazuh-Analyst-T1` by hand to see whether the rule would put her back. It did not, even after the rule was deactivated and activated again. The reason was on the rule itself:
+
+![A manual removal recorded as a rule exception](../images/okta/okta-10-manual-removal-becomes-exception.png)
+*Figure 4.10: The Tier 1 rule after the manual removal. Okta had added the person to the rule's EXCEPT list and states: "This rule will not add users to a group they've been manually removed from."*
+
+A manual removal quietly becomes a standing exception. Her AD title still said SOC Analyst I, yet she had lost the access the title implies, and nothing outside the rule showed why. The fix was to deactivate the rule (an active rule cannot be edited), remove her from EXCEPT, save and activate it, after which the rule added her back. Two practices follow: change access at the source, never in the group; and treat every rule's EXCEPT list as part of an access review, because that is where undocumented exceptions live.
+
+## 11. Troubleshooting lessons
 
 | Symptom | Real cause | What it teaches |
 |---|---|---|
 | Agent registration failed: `invalid_client`, "Invalid value for 'client_id'" | The org's **display name** had been used as its web address | The org URL comes from the setup page, not the name in the console header. The installer log, not the error box, showed Okta's actual reply |
 | Administrator sign-in on the server looped to a passkey QR code | The org requires phishing-resistant sign-in for administration | The device authorization grant exists for this: approve the code from another device |
 | Reinstalls skipped the service-account screen and never created the agent service | A file left by the first failed install made the installer take its **upgrade** path | Read what an installer *decides* at the start. Clearing every leftover folder made it a fresh install again |
-| Sign-in refused with "Password change is currently restricted by organization policy" | AD required a password change; Okta's password policy for AD-sourced users did not allow one | Whether Okta may change an AD password is a deliberate policy decision, tied to password write-back (section 11) |
+| Sign-in refused with "Password change is currently restricted by organization policy" | AD required a password change; Okta's password policy for AD-sourced users did not allow one | Whether Okta may change an AD password is a deliberate policy decision, tied to password write-back (section 12) |
+| An administrator's password reset from Okta did not apply to an AD-sourced user | The password is mastered in AD; Okta can only set it through the agent if write-back rights are delegated | Reset where the credential lives (`Set-ADAccountPassword -Reset` on the domain controller), or delegate write-back deliberately |
+| A System Log entry "Evaluation of sign-on policy: CHALLENGE" looked like an error | It is the sign-on policy asking for a second factor; the next entries show MFA succeeding | Read the whole chain of events for one sign-in before concluding anything from one line |
+| Okta FastPass: "The browser is blocking communication with Okta Verify" | The browser's local network access permission was blocked for the sign-in page | Allow local network access for the Okta domain, or choose another authenticator |
+| A user removed from a rule's group by hand was never added back | Okta records a manual removal as an EXCEPT entry on the rule (section 10) | Change access at the source; review EXCEPT lists |
+| The mover's new role did not appear in an open application session | The application decides roles when the assertion arrives; the open session kept the old one | Changes apply at the next sign-in; keep sessions short for privileged tools |
 
-## 11. Next steps
+## 12. Next steps
 
-1. **Application role layer**: map the backend roles to Wazuh's own server roles, so analysts see agents and alerts (homelab `docs/24`, section 9).
-2. **Lifecycle tests**: the mover (Abena's title changes in AD), the leaver (Kojo disabled in AD), the contractor (Esi denied, then time-limited access).
-3. **Password write-back**: decide and delegate exactly the rights the agent needs (reset password, `pwdLastSet`, `lockoutTime`) on the pilot OU only.
-4. **A break-glass super admin**, cloud-only.
-5. **Okta System Log into Wazuh**, with detections for administrative changes and failed sign-ins.
+1. **Contractor access, time-limited**: requested, approved and ending with the contract, which is the workflow an IGA platform (midPoint, later in this repository) runs.
+2. **Password write-back**: decide and delegate exactly the rights the agent needs (reset password, `pwdLastSet`, `lockoutTime`) on the pilot OU only.
+3. **A break-glass super admin**, cloud-only.
+4. **Okta System Log into Wazuh**, with detections for administrative changes, failed sign-ins and unassigned application access.
+5. **The application tile launching SP-initiated sign-in**, so a portal click still starts with the application's own request.
 6. **Okta Workflows**, and the org rebuilt as **Terraform**.
 7. **Keycloak brokering Okta**, so internal applications can trust one identity provider.
 
-## 12. Control mapping
+## 13. Control mapping
 
 | Control | How this chapter meets it |
 |---|---|
 | NIST SP 800-53 AC-2 (Account management), AC-2(1) (Automated) | Accounts and role groups follow the AD record; group rules add and remove membership without manual steps |
-| AC-2(3) (Disable accounts) | Deactivation in AD deactivates the Okta user |
+| AC-2(3) (Disable accounts) | Disabling in AD stopped the leaver's next sign-in at once and deactivated the Okta user at the next import (section 10) |
+| AU-2 (Event logging), AU-6 (Audit record review) | The mover's role change and the contractor's refused access are both recorded in the System Log; manual exceptions are visible on the rule |
 | AC-3 (Access enforcement), AC-6 (Least privilege) | Role groups grant one application role each; the contractor receives none; only the application's own groups are sent to it |
 | IA-2(1) (Multi-factor authentication) | Okta Verify is required at sign-in |
 | IA-5 (Authenticator management) | Passwords remain in AD through delegated authentication |
