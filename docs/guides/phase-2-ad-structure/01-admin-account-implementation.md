@@ -36,13 +36,13 @@ Regular Account (noble.antwi@biira.online):
 ├── Uses for: Email, collaboration, SaaS applications
 ├── Privileges: Standard user
 ├── Syncs to: OKTA cloud
-└── Risk: Isolated - compromise doesn't expose admin credentials ✓
+└── Risk: Isolated - compromise doesn't expose admin credentials 
 
 Admin Account (noble.antwi-da@ad.biira.online):
 ├── Uses for: Domain administration ONLY
 ├── Privileges: Domain Admin
 ├── Syncs to: Nowhere (stays local)
-└── Risk: Minimal - only used from secure admin workstation ✓
+└── Risk: Minimal - only used from secure admin workstation 
 ```
 
 ### Microsoft Tiered Administrative Model
